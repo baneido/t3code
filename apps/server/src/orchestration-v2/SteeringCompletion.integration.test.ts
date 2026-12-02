@@ -35,6 +35,8 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EffectWorker from "./EffectWorker.ts";
+import { goalCommandPrompt, goalContinuationText } from "./GoalLoop.ts";
+import * as GoalLoopService from "./GoalLoopService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
@@ -3266,7 +3268,7 @@ const goalHarness = Effect.fn("goalHarness")(function* (name: string, nativeGoal
 });
 
 it.effect.each([undefined, false, true])(
-  "goal dispatch stops the active turn only with native support: %s",
+  "a goal sent into the active turn stops it, with native support or without: %s",
   (nativeGoals) =>
     Effect.gen(function* () {
       const { steered, layer, startFirstTurn, send, read } = yield* goalHarness(
@@ -3274,6 +3276,7 @@ it.effect.each([undefined, false, true])(
         nativeGoals,
       );
       yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threadId = yield* startFirstTurn;
         yield* send("queued", "queued", "queue");
@@ -3282,12 +3285,176 @@ it.effect.each([undefined, false, true])(
 
         assert.deepEqual(steered, []);
         assert.deepEqual(yield* read(threadId), {
-          queue: nativeGoals === false ? ["queued", "/goal all tests pass"] : ["queued"],
-          started: nativeGoals === false ? ["first"] : ["first", "/goal all tests pass"],
-          stopRequested: nativeGoals !== false,
+          queue: ["queued"],
+          // Without native goals T3 Code runs the goal and tells the agent in words.
+          started: [
+            "first",
+            nativeGoals === false
+              ? goalCommandPrompt({ type: "set", objective: "all tests pass" }, null)
+              : "/goal all tests pass",
+          ],
+          stopRequested: true,
         });
+        assert.deepEqual(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.goal ?? null,
+          nativeGoals === false
+            ? { objective: "all tests pass", status: "active", checks: 0, runBy: "t3" }
+            : null,
+        );
       }).pipe(Effect.provide(layer));
     }),
+);
+
+it.effect("T3 Code sends turns toward a goal until the agent reports it met", () =>
+  Effect.gen(function* () {
+    const name = "thread-goal";
+    const { events, started, layer, send } = yield* goalHarness(name, false);
+    const goalDriver = ProviderDriverKind.make("opencode");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const goalLoop = yield* GoalLoopService.make;
+      const threadId = ThreadId.make(`thread:${name}`);
+      const goal = orchestrator
+        .getThreadProjection(threadId)
+        .pipe(Effect.map((projection) => projection.thread.goal ?? null));
+      const turnStarted = <E, R>(act: Effect.Effect<unknown, E, R>) =>
+        Effect.gen(function* () {
+          const running = yield* orchestrator.streamDomainEvents.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "provider-turn.updated" && event.payload.status === "running",
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          yield* act;
+          yield* worker.drain();
+          yield* Fiber.join(running);
+          yield* (yield* ThreadCommandExecutor.ThreadCommandExecutor).withLock(
+            threadId,
+            Effect.void,
+          );
+        });
+      // Ends the running turn, then lets the goal loop react to the run it completed.
+      const endTurn = Effect.gen(function* () {
+        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const run = projection.runs.find((candidate) => candidate.status === "running")!;
+        const turn = projection.providerTurns.find((candidate) => candidate.status === "running")!;
+        const waiting = yield* orchestrator.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "run.updated" &&
+              event.payload.id === run.id &&
+              event.payload.status === "waiting",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* Queue.offer(events, {
+          type: "provider_turn.updated",
+          driver: goalDriver,
+          providerTurn: { ...turn, status: "completed", completedAt: yield* DateTime.now },
+        });
+        yield* Queue.offer(events, {
+          type: "turn.terminal",
+          driver: goalDriver,
+          providerThreadId: turn.providerThreadId,
+          providerTurnId: turn.id,
+          runOrdinal: run.ordinal,
+          status: "completed",
+          failure: null,
+          threadDisposition: "reusable",
+        });
+        yield* Fiber.join(waiting);
+        yield* worker.drain();
+        return goalLoop.step(threadId, run.id);
+      });
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        threadId,
+        projectId: ProjectId.make(`project:${name}`),
+        title: "Goal",
+        modelSelection: runSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* turnStarted(send("goal", "/goal all tests pass", "auto"));
+      const set = {
+        objective: "all tests pass",
+        status: "active",
+        checks: 0,
+        runBy: "t3",
+      } as const;
+      assert.deepEqual(yield* goal, set);
+
+      // The turn ends with nothing reported, so T3 Code sends the next one.
+      yield* turnStarted(Effect.flatten(endTurn));
+      const continued = yield* goal;
+      assert.equal(continued?.checks, 1);
+      assert.deepEqual(
+        started.map((turn) => turn.message.text),
+        [
+          goalCommandPrompt({ type: "set", objective: "all tests pass" }, null),
+          goalContinuationText(continued!),
+        ],
+      );
+
+      // Stop pauses the goal, and a stopped turn is not followed up.
+      yield* orchestrator.dispatch({
+        type: "thread.stop",
+        commandId: CommandId.make("stop"),
+        threadId,
+      });
+      yield* worker.drain();
+      assert.equal((yield* goal)?.status, "paused");
+      assert.isFalse(
+        yield* threads.updateGoal({
+          threadId,
+          commandId: CommandId.make("report-paused"),
+          status: "complete",
+        }),
+      );
+
+      yield* turnStarted(send("resume", "/goal resume", "auto"));
+      assert.deepEqual(yield* goal, set);
+      assert.isTrue(
+        yield* threads.updateGoal({
+          threadId,
+          commandId: CommandId.make("report"),
+          status: "complete",
+          note: "vp test run passed",
+        }),
+      );
+      yield* Effect.flatten(endTurn);
+      yield* worker.drain();
+      assert.deepEqual(yield* goal, {
+        ...set,
+        status: "complete",
+        lastCheck: "vp test run passed",
+      });
+      assert.lengthOf(started, 3);
+    }).pipe(
+      Effect.provide(
+        ThreadManagementService.layer.pipe(
+          Layer.provideMerge(layer),
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(
+            CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+          ),
+        ),
+      ),
+    );
+  }),
 );
 
 it.effect("starts a goal that names no model on the thread's model ahead of a queued pick", () =>

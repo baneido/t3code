@@ -283,7 +283,11 @@ export function startThreadNotifications(
           ? `${status}:${requestId}`
           : `${thread.latestRun?.runId ?? ""}:${status}`;
       const completed = status === "ready" && thread.latestRun?.status === "completed";
-      const settled = completed && !monitorHoldsWakeCompletion(rawThread);
+      // T3 Code follows a turn that ends with its goal still active with another.
+      const settled =
+        completed &&
+        !monitorHoldsWakeCompletion(rawThread) &&
+        !(rawThread.goal?.runBy === "t3" && rawThread.goal.status === "active");
       const parsedCompletedAt = Date.parse(thread.latestRun?.completedAt ?? "");
       const completedAt = Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : null;
       const state = {

@@ -87,6 +87,7 @@ export interface ProjectThreadAwarenessV2Input {
   readonly thread: Pick<
     OrchestrationV2ThreadShell,
     | "activityRunStatus"
+    | "goal"
     | "id"
     | "lineage"
     | "latestRunBackgroundWake"
@@ -175,8 +176,10 @@ function resolveThreadAwarenessPhaseV2(
     case "waiting":
       return "running";
     case "completed":
+      // T3 Code follows a turn that ends with its goal still active with another.
       return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ||
-        monitorHoldsWakeCompletion(thread)
+        monitorHoldsWakeCompletion(thread) ||
+        (thread.goal?.runBy === "t3" && thread.goal.status === "active")
         ? "running"
         : "completed";
     case "failed":

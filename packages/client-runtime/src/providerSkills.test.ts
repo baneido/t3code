@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   createProviderWorkspaceSnapshotRefreshAtomFamily,
   getProviderSkillsForSlashMenu,
+  getProviderSlashCommandsForSlashMenu,
   hasCompleteProviderWorkspaceSnapshot,
   isProviderWorkspaceSnapshotScanning,
   resolveProviderSkillsForCwd,
@@ -82,6 +83,16 @@ describe("getProviderSkillsForSlashMenu", () => {
     ];
 
     expect(getProviderSkillsForSlashMenu(skills, true)).toEqual([enabledSkill]);
+  });
+});
+
+describe("getProviderSlashCommandsForSlashMenu", () => {
+  it("offers /goal where the provider lists none, and keeps a provider's own", () => {
+    const names = (commands: ServerProvider["slashCommands"]) =>
+      getProviderSlashCommandsForSlashMenu(commands, []).map((command) => command.name);
+    expect(names([{ name: "compact" }])).toEqual(["compact", "goal"]);
+    const native = { name: "goal", description: "Native goal" };
+    expect(getProviderSlashCommandsForSlashMenu([native], [])).toEqual([native]);
   });
 });
 

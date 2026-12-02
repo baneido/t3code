@@ -140,6 +140,13 @@ start no Codex turn settle on a provider turn without a native ref, which native
 not count. Claude's SDK mode emits no goal events; its adapter reads goal state from the
 synthetic command output and Stop hook feedback in the transcript.
 
+A provider with no native `/goal` gets a goal T3 Code runs. It lives on the app thread, not the
+provider thread: adapters replace their provider thread on every update and would drop it. The
+[goal loop](../../apps/server/src/orchestration-v2/GoalLoopService.ts) sends the next turn when a
+run completes, and stands down while the active provider thread carries a native goal, so the two
+never drive one thread. A `/goal` command a native provider takes clears the thread's own goal for
+the same reason. The agent ends the loop through `t3_goal_update`; nothing else marks a goal met.
+
 Capabilities must describe what the provider can actually do. Antigravity can capture workspace
 checkpoints but cannot roll back its conversation. The [checkpoint boundary](./overview.md#turn-completion-and-checkpoints)
 therefore rejects revert before touching files. Native permission and question option IDs must

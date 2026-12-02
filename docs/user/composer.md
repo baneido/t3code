@@ -330,21 +330,35 @@ Claude instances can also compact idle threads for you. See
 
 ## Goals
 
-With Codex, Claude, and OpenCode 2.2.5 or later, send `/goal` followed by what "done" means, for example
+Send `/goal` followed by what "done" means, for example
 `/goal all tests in packages/api pass`. The agent keeps working across turns
 until it judges the goal met. The thread shows **Goal** while it works, and a
 line at the end of the thread (above the composer on mobile) shows the goal and
 its progress.
 
+Codex, Claude, OpenCode 2.2.5 or later, and Antigravity runtimes that offer
+`/goal` run the goal themselves. On every other provider T3 Code runs it: each
+time a turn ends with the goal open, T3 Code sends the agent another turn, until
+the agent reports the goal met or says it is blocked.
+
 - `/goal` alone shows the current goal. `/goal clear` removes it.
-- Codex and OpenCode also support `/goal pause` and `/goal resume`. Stopping
-  their goal pauses it. Codex also pauses when its work ends without meeting the goal.
+- Codex, OpenCode, and goals T3 Code runs also support `/goal pause` and
+  `/goal resume`. Stopping such a goal pauses it. Codex also pauses when its
+  work ends without meeting the goal.
 - Stopping Claude ends the current turn, but the goal stays set. Claude checks it
   again at the end of your next message.
 - Sending a new goal, or `/goal resume`, while the agent works stops the current
   turn and starts the goal, unless you queue it. `/goal clear` and `/goal pause`
   stop the turn only when it is working on the goal. Other goal commands wait for
   the turn to end.
+
+A goal T3 Code runs waits while the agent has a question or approval open, while
+background work is running, and after a turn fails; it carries on when the next
+turn completes. After 50 turns in a row without the goal being reported met it
+shows as blocked, and `/goal resume` starts another 50. A queued `/goal` takes effect when you
+send it, so cancelling it from the queue does not undo it: send `/goal clear`.
+If T3 Code restarts just as a turn ends, send `/goal resume` to pick the goal up
+again.
 
 ## Context in your message
 

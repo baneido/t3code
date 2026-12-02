@@ -48,6 +48,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
+import { goalCommandPrompt } from "./GoalLoop.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import {
@@ -2547,7 +2548,7 @@ effectIt.effect.each(
     { ...choice, resuming: true },
   ]),
 )(
-  "$goalDriver goal prompts go verbatim whether or not goals are native: $nativeGoals, resuming: $resuming",
+  "$goalDriver goal prompts go verbatim only when goals are native: $nativeGoals, resuming: $resuming",
   ({ goalDriver, nativeGoals, resuming }) =>
     Effect.gen(function* () {
       const harness = makeLocalCommandHarness({
@@ -2570,7 +2571,16 @@ effectIt.effect.each(
       }
       harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
       yield* harness.start;
-      expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("/goal all tests pass");
+      const text = harness.startTurn.mock.calls[0]?.[0].message.text;
+      if (nativeGoals) {
+        expect(text).toBe("/goal all tests pass");
+      } else {
+        // T3 Code runs this goal, so the agent reads it as words, after any pending context.
+        expect(text).toContain(
+          goalCommandPrompt({ type: "set", objective: "all tests pass" }, null),
+        );
+        expect(text).not.toContain("/goal");
+      }
     }),
 );
 

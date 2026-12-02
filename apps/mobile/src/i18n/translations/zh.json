@@ -118,6 +118,8 @@
   "c4eb2b21c8c58a54": "普通",
   "f42c2a36b3507308": "{label} 开启",
   "77cc5f738cb7d459": "{label} 关闭",
+  "ab8d3d07baa60dca": "设定一个目标，智能体会持续工作直到完成",
+  "887e47e307967ac6": "完成的标准，或 pause、resume、clear",
   "2159a4897d4a4d73": "{runtime, select, codex {请将 Codex CLI 更新到 {version} 或更高版本以使用 {names}。} other {请将 {providerName} 更新到 {version} 或更高版本以使用 {names}。}}",
   "a0854b0f9604fc7b": "{runtime, select, codex {使用 {names} 需要 Codex CLI {version} 或更高版本，但此安装最多只能更新到 {latestVersion}。请通过其他方式安装 Codex CLI，或等待更新的版本发布。} other {使用 {names} 需要 {providerName} {version} 或更高版本，但此安装最多只能更新到 {latestVersion}。请通过其他方式安装 {providerName}，或等待更新的版本发布。}}",
   "aba3bb73ce212f0c": "使用 {names} 需要 {providerName} {version} 或更高版本，但 Homebrew 的 claude-code cask 只有 {latestVersion}。请切换到 claude-code@latest cask：{command}",

@@ -470,6 +470,13 @@ newest turn that was asked and has not answered yet, which is how an agent that
 ended its turn to wait gives its result after it is woken. A rejection names what did not fit, so the agent can
 correct it and call again; a later accepted submission replaces an earlier one.
 
+### `t3_goal_update`
+
+Reports on the goal T3 Code runs for the calling thread, on a provider with no
+native `/goal`. `complete` and `blocked` both end the loop that sends the agent
+another turn each time one ends; `note` is kept on the goal as its last check.
+It is rejected when the thread has no active goal.
+
 ### `t3_thread_wait`
 
 Waits for a selected run to become `completed`, `failed`, `cancelled`,

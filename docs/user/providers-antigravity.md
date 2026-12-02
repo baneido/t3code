@@ -152,6 +152,9 @@ Use Stop to interrupt a running goal, then ask Antigravity to stop pursuing it
 before starting more work. Ordinary follow-ups wait until the running turn ends.
 T3 does not support Antigravity goal status, pause, resume, or clear commands.
 
+When your runtime has no `/goal`, T3 Code runs the goal instead, and every goal
+command works. See [Goals](./composer.md#goals).
+
 ## Check access and troubleshoot
 
 Open **Usage > Limits** to see the remaining Gemini and shared Claude/GPT allowances

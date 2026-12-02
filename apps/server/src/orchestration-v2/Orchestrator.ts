@@ -92,6 +92,7 @@ import { contextBoundaryOrdinal, isScheduledFreshRun } from "./contextBoundary.t
 import { isPlaceholderThreadTitle } from "./placeholderThreadTitle.ts";
 import { combinePullRequestWatchWakes, type PullRequestWatchWake } from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
+import { MAX_GOAL_OBJECTIVE_CHARS, nextThreadGoal } from "./GoalLoop.ts";
 import { recordThreadOpen } from "@t3tools/shared/paletteSearch";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
@@ -5108,6 +5109,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
+            ...(command.goal === undefined || thread.goal == null
+              ? {}
+              : { goal: { ...thread.goal, ...command.goal } }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&
             Date.parse(limitRecovery.resetAt) > DateTime.toEpochMillis(now)
@@ -7465,13 +7469,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection = applyToProjection(projection, event);
     }
     let modelSelection = command.modelSelection ?? projection.thread.modelSelection;
-    // Native goal commands must not steer an existing turn.
-    const parsedGoalCommand = parseGoalCommand(command);
-    const goalCommand =
-      parsedGoalCommand === null ||
-      (yield* goalDriverFor(command, modelSelection.instanceId)) === undefined
-        ? null
-        : parsedGoalCommand;
+    // A goal command never steers an existing turn, whether the provider or T3 Code runs the goal.
+    const goalCommand = parseGoalCommand(command);
+    const nativeGoal =
+      goalCommand !== null &&
+      (yield* goalDriverFor(command, modelSelection.instanceId)) !== undefined;
     // A goal command keeps the run it was sent at; the goal handling below queues it.
     let dispatchMode =
       goalCommand === null
@@ -7587,9 +7589,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? projection.runs.findLast(isLiveRun)
             : undefined;
       if (target !== undefined) {
-        const goal = projection.providerThreads.find(
-          (candidate) => candidate.id === target.providerThreadId,
-        )?.goal;
+        const goal = nativeGoal
+          ? projection.providerThreads.find((candidate) => candidate.id === target.providerThreadId)
+              ?.goal
+          : projection.thread.goal;
         const targetMessage = projection.messages.find(
           (message) => message.id === target.userMessageId,
         );
@@ -7603,6 +7606,49 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         dispatchMode = { type: "queue_after_active" };
       }
+    }
+    // T3 Code runs the goal where the provider has no `/goal`. A command a native provider
+    // takes ends that goal, so the two never run one thread together.
+    const threadGoalBefore = projection.thread.goal ?? null;
+    if (
+      goalCommand?.type === "set" &&
+      !nativeGoal &&
+      goalCommand.objective.length > MAX_GOAL_OBJECTIVE_CHARS
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `A goal can be at most ${MAX_GOAL_OBJECTIVE_CHARS} characters.`,
+      });
+    }
+    if (command.goalContinuation === true && threadGoalBefore?.status !== "active") {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The thread's goal is no longer active.",
+      });
+    }
+    const threadGoalAfter =
+      command.goalContinuation === true && threadGoalBefore !== null
+        ? { ...threadGoalBefore, checks: (threadGoalBefore.checks ?? 0) + 1 }
+        : goalCommand === null
+          ? threadGoalBefore
+          : nativeGoal
+            ? null
+            : nextThreadGoal(threadGoalBefore, goalCommand);
+    if (threadGoalAfter !== threadGoalBefore) {
+      const occurredAt = yield* DateTime.now;
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt,
+        payload: { ...projection.thread, goal: threadGoalAfter, updatedAt: occurredAt },
+      });
+      projection = applyToProjection(projection, event);
     }
     if (
       command.notification !== undefined &&
@@ -11854,12 +11900,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const emitEvent = emit(events, command);
     // A scheduled delivery steers on the thread's current pick, so /goal must suit that provider.
     const modelSelection = queuedRunModelSelection(projection, queuedRun);
-    const parsedGoalCommand = parseGoalCommand(queuedMessage);
-    const goalCommand =
-      parsedGoalCommand === null ||
-      (yield* goalDriverFor(command, modelSelection.instanceId)) === undefined
-        ? null
-        : parsedGoalCommand;
+    const goalCommand = parseGoalCommand(queuedMessage);
+    const nativeGoal =
+      goalCommand !== null &&
+      (yield* goalDriverFor(command, modelSelection.instanceId)) !== undefined;
     const target = projection.runs.find((run) => run.id === command.targetRunId);
     const targetMessage = projection.messages.find(
       (message) => message.id === target?.userMessageId,
@@ -11916,9 +11960,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (goalCommand !== null) {
         yield* ensureGoalCommandSupported(command, queuedMessage, modelSelection.instanceId);
       }
-      const goal = projection.providerThreads.find(
-        (candidate) => candidate.id === target?.providerThreadId,
-      )?.goal;
+      const goal = nativeGoal
+        ? projection.providerThreads.find((candidate) => candidate.id === target?.providerThreadId)
+            ?.goal
+        : projection.thread.goal;
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
@@ -12417,6 +12462,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (cause) => new OrchestratorProjectionError({ threadId: commandThreadId(command), cause }),
         ),
       );
+
+  /** A stop also pauses the goal T3 Code runs, so the thread shows it can be resumed. */
+  const pauseThreadGoal = Effect.fn("Orchestrator.pauseThreadGoal")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "run.interrupt" | "thread.stop" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const stored = (yield* loadProjectionForCommand(command, [])).thread;
+    if (stored.goal?.status !== "active" || stored.deletedAt !== null) return;
+    const { thread } = yield* getProjectionWithPendingEvents(command.threadId, events);
+    if (thread.goal?.status !== "active") return;
+    const occurredAt = yield* DateTime.now;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: command.threadId,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt,
+      payload: { ...thread, goal: { ...thread.goal, status: "paused" }, updatedAt: occurredAt },
+    });
+  });
 
   const preparedRunState = (
     command: Extract<
@@ -15913,6 +15980,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "run.interrupt":
         cancelUnsettledEffects = yield* dispatchRunInterrupt(command, events, effects);
+        yield* pauseThreadGoal(command, events);
         if (command.holdQueue === true) {
           // Stop must still commit when a child can't be read, so a failed repair's
           // partial events are dropped.
@@ -15941,6 +16009,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "thread.stop":
         cancelUnsettledEffects = yield* dispatchThreadStop(command, events, effects);
+        yield* pauseThreadGoal(command, events);
         break;
       case "queued-message.promote-to-steer":
         cancelUnsettledEffects = yield* dispatchQueuedMessagePromoteToSteer(
