@@ -2450,15 +2450,12 @@ describe("EnvironmentRegistry routes", () => {
 
         const error = yield* registry.setLabel(environmentId, "   ").pipe(Effect.flip);
         expect(error._tag).toBe("ConnectionBlockedError");
-        const relayError = yield* registry
-          .setLabel(SECOND_RELAY_TARGET.environmentId, "Studio")
-          .pipe(Effect.flip);
-        expect(relayError._tag).toBe("ConnectionBlockedError");
+        yield* registry.setLabel(SECOND_RELAY_TARGET.environmentId, "Work account");
         expect(
           routesOf(yield* Ref.get(harness.storedTargets), SECOND_RELAY_TARGET.environmentId).map(
             (target) => target.label,
           ),
-        ).toEqual([SECOND_RELAY_TARGET.label]);
+        ).toEqual(["Work account"]);
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
   );

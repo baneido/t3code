@@ -39,6 +39,9 @@ export function useConnectionController() {
     reportFailure: false,
   });
   const updateBearer = useAtomCommand(updateBearerConnection, { reportFailure: false });
+  const setEnvironmentLabel = useAtomCommand(environmentCatalog.setLabel, {
+    reportFailure: false,
+  });
   const registerEnvironment = useAtomCommand(environmentCatalog.register, "environment register");
   const removeEnvironmentMutation = useAtomCommand(environmentCatalog.remove, "environment remove");
   const setEnvironmentEnabledMutation = useAtomCommand(
@@ -92,11 +95,13 @@ export function useConnectionController() {
     environmentId: EnvironmentId,
     updates: { readonly label: string; readonly displayUrl: string },
   ) =>
-    updateBearer({
-      environmentId,
-      label: updates.label,
-      httpBaseUrl: updates.displayUrl,
-    });
+    registeredIds.has(environmentId)
+      ? setEnvironmentLabel({ environmentId, label: updates.label })
+      : updateBearer({
+          environmentId,
+          label: updates.label,
+          httpBaseUrl: updates.displayUrl,
+        });
 
   return {
     connectedEnvironments,
