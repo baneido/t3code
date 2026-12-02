@@ -14,6 +14,7 @@ import {
   getProviderSlashCommandsForSlashMenu,
   hasCompleteProviderWorkspaceSnapshot,
   isProviderWorkspaceSnapshotScanning,
+  isSkillReloadCommand,
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
   resolveProvidersForCwd,
@@ -93,6 +94,15 @@ describe("getProviderSlashCommandsForSlashMenu", () => {
     expect(names([{ name: "compact" }])).toEqual(["compact", "goal"]);
     const native = { name: "goal", description: "Native goal" };
     expect(getProviderSlashCommandsForSlashMenu([native], [])).toEqual([native]);
+  });
+});
+
+describe("isSkillReloadCommand", () => {
+  it("matches only a bare reload command", () => {
+    expect(isSkillReloadCommand(" /reload-skills\n")).toBe(true);
+    expect(isSkillReloadCommand("/Reload-Plugins")).toBe(true);
+    expect(isSkillReloadCommand("/reload-skills then use it")).toBe(false);
+    expect(isSkillReloadCommand("reload-skills")).toBe(false);
   });
 });
 
