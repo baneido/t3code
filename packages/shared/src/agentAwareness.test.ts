@@ -24,6 +24,7 @@ describe("projectThreadAwarenessV2", () => {
       Pick<
         OrchestrationV2ThreadShell,
         | "activityRunStatus"
+        | "goal"
         | "latestRunBackgroundWake"
         | "latestRunStopRequested"
         | "status"
@@ -56,6 +57,26 @@ describe("projectThreadAwarenessV2", () => {
       thread: v2Thread({ status: "completed" }),
     };
     expect(projectThreadAwarenessV2(input)?.phase).toBe("completed");
+    // T3 Code sends another turn after one that ends with its goal still active.
+    expect(
+      projectThreadAwarenessV2({
+        ...input,
+        thread: v2Thread({
+          status: "completed",
+          goal: { objective: "all tests pass", status: "active", runBy: "t3" },
+        }),
+      })?.phase,
+    ).toBe("running");
+    // A provider's own goal can stay active on an idle thread, so it does not hold completion.
+    expect(
+      projectThreadAwarenessV2({
+        ...input,
+        thread: v2Thread({
+          status: "completed",
+          goal: { objective: "all tests pass", status: "active" },
+        }),
+      })?.phase,
+    ).toBe("completed");
     expect(
       projectThreadAwarenessV2({
         ...input,

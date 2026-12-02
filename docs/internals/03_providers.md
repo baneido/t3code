@@ -109,3 +109,8 @@ Traps that have broken multiple adapters:
   available) rather than generic failures.
 - **Symlinked workspaces.** Test symlinked paths (such as macOS `/tmp`); providers that compare
   canonical paths break if cwd handling disagrees.
+- **Goals T3 Code runs.** A provider with no native `/goal` gets a goal on the app thread, not the
+  provider thread: adapters replace their provider thread on every update and would drop it. The
+  [goal loop](../../apps/server/src/orchestration-v2/GoalLoopService.ts) stands down while the
+  active provider thread carries a native goal, and a native `/goal` clears the thread's own, so the
+  two never drive one thread. Only the agent's `t3_goal_update` marks a goal met.

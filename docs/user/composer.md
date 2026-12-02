@@ -142,12 +142,13 @@ Type `/` for commands or `$` for skills from the selected environment and provid
 
 ## Goals
 
-With Codex, Claude, and OpenCode 2.2.5+, send `/goal <criteria>` (for example, `/goal all tests in packages/api pass`) so the agent keeps working across turns until the goal is met.
+Send `/goal <criteria>` (for example, `/goal all tests in packages/api pass`) so the agent keeps working across turns until the goal is met. Codex, Claude, OpenCode 2.2.5+, and Antigravity runtimes that offer `/goal` run the goal themselves. On other providers T3 Code runs it, sending another turn each time one ends until the agent reports the goal met or blocked.
 
 - `/goal` shows the current goal; `/goal clear` removes it.
-- Codex and OpenCode support `/goal pause` and `/goal resume` (stopping pauses the goal).
+- Codex, OpenCode, and goals T3 Code runs support `/goal pause` and `/goal resume` (stopping pauses the goal).
 - On Claude, stopping ends the current turn but keeps the goal active for your next message.
 - Sending a new goal or `/goal resume` while working interrupts the current turn unless queued; `/goal clear` and `/goal pause` interrupt only when the agent is actively working on the goal.
+- A goal T3 Code runs waits while a question, approval, or background work is open, and after a failed turn. After 50 turns without being met it shows as blocked; `/goal resume` starts another 50. A queued `/goal` applies when sent, so cancelling it does not undo it: send `/goal clear`. If T3 Code restarts as a turn ends, send `/goal resume`.
 
 ## Context in your message
 

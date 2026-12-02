@@ -544,6 +544,30 @@ const OrchestrationV2LastTitleRegeneration = Schema.Struct({
   completedAt: Schema.DateTimeUtc,
 });
 
+export const OrchestrationV2ProviderGoalStatus = Schema.Literals([
+  "active",
+  "paused",
+  "blocked",
+  "usage_limited",
+  "budget_limited",
+  "complete",
+]);
+export type OrchestrationV2ProviderGoalStatus = typeof OrchestrationV2ProviderGoalStatus.Type;
+
+export const OrchestrationV2ProviderGoal = Schema.Struct({
+  objective: TrimmedNonEmptyString,
+  status: OrchestrationV2ProviderGoalStatus,
+  resumeOnWake: Schema.optional(Schema.Literal(true)),
+  tokensUsed: Schema.optional(NonNegativeInt),
+  tokenBudget: Schema.optional(Schema.NullOr(NonNegativeInt)),
+  timeUsedSeconds: Schema.optional(NonNegativeInt),
+  checks: Schema.optional(NonNegativeInt),
+  lastCheck: Schema.optional(Schema.String),
+  /** Set on a goal T3 Code runs: it, not the provider, sends the next turn when one ends. */
+  runBy: Schema.optional(Schema.Literal("t3")),
+});
+export type OrchestrationV2ProviderGoal = typeof OrchestrationV2ProviderGoal.Type;
+
 export const WORKSPACE_MISSING_ERROR_CODE = "t3_workspace_missing";
 
 const MISSING_WORKSPACE_MESSAGE_PREFIX =
@@ -609,6 +633,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
+  /** A goal T3 Code keeps the agent working on, for providers with no native `/goal`. */
+  goal: Schema.optional(Schema.NullOr(OrchestrationV2ProviderGoal)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -775,6 +801,24 @@ export function parseGoalCommand(message: {
     default:
       return { type: "set", objective: argument };
   }
+}
+
+/** The goal a thread shows: its provider's native one, else the one T3 Code runs. */
+export function threadGoal(
+  thread: {
+    readonly activeProviderThreadId: ProviderThreadId | null;
+    readonly goal?: OrchestrationV2ProviderGoal | null | undefined;
+  },
+  providerThreads: ReadonlyArray<{
+    readonly id: ProviderThreadId;
+    readonly goal?: OrchestrationV2ProviderGoal | null | undefined;
+  }>,
+): OrchestrationV2ProviderGoal | null {
+  return (
+    providerThreads.find((candidate) => candidate.id === thread.activeProviderThreadId)?.goal ??
+    thread.goal ??
+    null
+  );
 }
 
 /** Why T3 Code sent this `/compact` on its own, or undefined for one someone asked for. */
@@ -1312,28 +1356,6 @@ export const OrchestrationV2ProviderThreadNativeMetadata = Schema.Struct({
 });
 export type OrchestrationV2ProviderThreadNativeMetadata =
   typeof OrchestrationV2ProviderThreadNativeMetadata.Type;
-
-export const OrchestrationV2ProviderGoalStatus = Schema.Literals([
-  "active",
-  "paused",
-  "blocked",
-  "usage_limited",
-  "budget_limited",
-  "complete",
-]);
-export type OrchestrationV2ProviderGoalStatus = typeof OrchestrationV2ProviderGoalStatus.Type;
-
-export const OrchestrationV2ProviderGoal = Schema.Struct({
-  objective: TrimmedNonEmptyString,
-  status: OrchestrationV2ProviderGoalStatus,
-  resumeOnWake: Schema.optional(Schema.Literal(true)),
-  tokensUsed: Schema.optional(NonNegativeInt),
-  tokenBudget: Schema.optional(Schema.NullOr(NonNegativeInt)),
-  timeUsedSeconds: Schema.optional(NonNegativeInt),
-  checks: Schema.optional(NonNegativeInt),
-  lastCheck: Schema.optional(Schema.String),
-});
-export type OrchestrationV2ProviderGoal = typeof OrchestrationV2ProviderGoal.Type;
 
 export const OrchestrationV2ProviderThread = Schema.Struct({
   id: ProviderThreadId,
@@ -3628,6 +3650,13 @@ export const OrchestrationV2Command = Schema.Union([
     /** Reject unless no message or run has landed on this thread. */
     expectedEmpty: Schema.optional(Schema.Boolean),
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
+    /** Changes the thread's own goal; ignored when it has none. */
+    goal: Schema.optional(
+      Schema.Struct({
+        status: OrchestrationV2ProviderGoalStatus,
+        lastCheck: Schema.optional(Schema.String),
+      }),
+    ),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   }),
@@ -3755,6 +3784,8 @@ export const OrchestrationV2Command = Schema.Union([
     senderThreadId: Schema.optional(ThreadId),
     linkedSender: Schema.optional(OrchestrationV2LinkedSender),
     idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
+    /** The server's next turn toward the thread's own goal; rejected once that goal is not active. */
+    goalContinuation: Schema.optional(Schema.Boolean),
     /** Start a new provider session without the thread's earlier context. Never steers. */
     freshContext: Schema.optional(Schema.Boolean),
     /** Asks the run for a result as data matching this JSON Schema. Never steers. */

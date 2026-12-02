@@ -501,6 +501,13 @@ export interface ThreadManagementServiceShape {
     readonly commandId: CommandId;
     readonly json: string;
   }) => Effect.Effect<{ readonly runId: RunId }, ThreadManagementFailure>;
+  /** Records what the thread's agent reports on the goal T3 Code runs. False when none is active. */
+  readonly updateGoal: (input: {
+    readonly threadId: ThreadId;
+    readonly commandId: CommandId;
+    readonly status: "complete" | "blocked";
+    readonly note?: string;
+  }) => Effect.Effect<boolean, ThreadManagementFailure>;
   readonly assertProviderInstanceEnabled: (input: {
     readonly projectId: ProjectId;
     readonly commandId: CommandId;
@@ -1094,6 +1101,23 @@ const make = Effect.gen(function* () {
       value: checked.success,
     });
     return { runId: run.id };
+  });
+
+  const updateGoal: ThreadManagementServiceShape["updateGoal"] = Effect.fn(
+    "ThreadManagementService.updateGoal",
+  )(function* (input) {
+    const { thread } = yield* orchestrator.getThreadRecords(input.threadId, []);
+    if (thread.goal?.status !== "active") return false;
+    yield* dispatch({
+      type: "thread.metadata.update",
+      commandId: input.commandId,
+      threadId: input.threadId,
+      goal: {
+        status: input.status,
+        ...(input.note === undefined ? {} : { lastCheck: input.note }),
+      },
+    });
+    return true;
   });
 
   const waitForThread: ThreadManagementServiceShape["waitForThread"] = Effect.fn(
@@ -2025,6 +2049,7 @@ const make = Effect.gen(function* () {
     listProjectThreads,
     sendToThread,
     submitRunOutput,
+    updateGoal,
     assertProviderInstanceEnabled,
     isProviderInstanceEnabledForProject,
     hasReceipt,

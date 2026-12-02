@@ -323,6 +323,27 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         );
     }),
   ),
+  t3_goal_update: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { scope, threads } = yield* readCaller();
+      if (scope.thread === undefined) return yield* unavailable();
+      const updated = yield* threads
+        .updateGoal({
+          threadId: scope.thread.threadId,
+          commandId: yield* newCommandId(),
+          status: input.status,
+          ...(input.note === undefined ? {} : { note: input.note }),
+        })
+        .pipe(Effect.mapError(unavailable));
+      if (!updated) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "This thread has no active goal. Reply in your message instead.",
+        });
+      }
+      return { status: input.status };
+    }),
+  ),
   t3_queue: McpToolAccess.either(
     (input) => input.action === "list" || input.action === "read",
     McpToolAccess.reads((input) =>

@@ -7313,34 +7313,35 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:provider-goal");
+      const thread = {
+        createdBy: "user",
+        creationSource: "web",
+        id: threadId,
+        projectId: ProjectId.make("project:provider-goal"),
+        title: "Provider goal",
+        providerInstanceId,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        activeProviderThreadId: null,
+        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        lastVisitedAt: null,
+        deletedAt: null,
+      } as const;
       yield* projectionStore.apply({
         id: EventId.make("event:provider-goal:thread"),
         type: "thread.created",
         threadId,
         occurredAt: now,
-        payload: {
-          createdBy: "user",
-          creationSource: "web",
-          id: threadId,
-          projectId: ProjectId.make("project:provider-goal"),
-          title: "Provider goal",
-          providerInstanceId,
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: null,
-          activeProviderThreadId: null,
-          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-          forkedFrom: null,
-          createdAt: now,
-          updatedAt: now,
-          archivedAt: null,
-          settledOverride: null,
-          settledAt: null,
-          lastVisitedAt: null,
-          deletedAt: null,
-        },
+        payload: thread,
       });
       const applyProviderThread = (
         suffix: string,
@@ -7382,6 +7383,18 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.deepEqual(yield* shellGoal, goal);
       yield* applyProviderThread("second", null, 1);
       assert.isNull(yield* shellGoal);
+
+      // With no native goal, the shell shows the one T3 Code runs for the thread.
+      const ownGoal = { objective: "Ship it", status: "paused" as const, checks: 2 };
+      yield* projectionStore.apply({
+        id: EventId.make("event:provider-goal:own"),
+        type: "thread.metadata-updated",
+        threadId,
+        providerInstanceId,
+        occurredAt: DateTime.add(now, { seconds: 2 }),
+        payload: { ...thread, goal: ownGoal, updatedAt: DateTime.add(now, { seconds: 2 }) },
+      });
+      assert.deepEqual(yield* shellGoal, ownGoal);
     }),
   );
 

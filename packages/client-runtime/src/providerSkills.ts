@@ -9,6 +9,8 @@ import {
   type ServerProviderSlashCommand,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 import { deadlineStore } from "./clock.ts";
 import { type AtomCommand, runAtomCommand } from "./state/runtime.ts";
@@ -55,9 +57,21 @@ export function getProviderSkillsForSlashMenu(
 export function getProviderSlashCommandsForSlashMenu(
   slashCommands: ReadonlyArray<ServerProviderSlashCommand>,
   visibleSkills: ReadonlyArray<ServerProviderSkill>,
+  resolve: M = mFallback,
 ): ServerProviderSlashCommand[] {
   const skillNames = new Set(visibleSkills.map((skill) => skill.name.trim().toLowerCase()));
-  return slashCommands.filter((command) => !skillNames.has(command.name.trim().toLowerCase()));
+  // A provider with no `/goal` of its own still takes one: T3 Code runs that goal.
+  const withGoal = slashCommands.some((command) => command.name.trim().toLowerCase() === "goal")
+    ? slashCommands
+    : [
+        ...slashCommands,
+        {
+          name: "goal",
+          description: resolve(msg("Set a goal the agent keeps working toward until it is done")),
+          input: { hint: resolve(msg("What done means, or pause, resume, clear")) },
+        },
+      ];
+  return withGoal.filter((command) => !skillNames.has(command.name.trim().toLowerCase()));
 }
 
 export function resolveProviderSkillSourceKind(

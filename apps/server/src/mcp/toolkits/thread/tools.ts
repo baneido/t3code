@@ -256,6 +256,21 @@ const SubmitOutputTool = Tool.make("t3_submit_output", {
   .annotate(Tool.Destructive, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const GoalUpdateTool = Tool.make("t3_goal_update", {
+  ...commandTool,
+  description:
+    "Report on the goal T3 Code set for this thread. `complete`: the goal is met and you checked that it is. `blocked`: you cannot go on without the user, and `note` says what you need. T3 Code then stops sending turns toward the goal. Not for partial progress.",
+  parameters: Schema.Struct({
+    status: Schema.Literals(["complete", "blocked"]),
+    note: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
+  }),
+  success: Schema.Struct({ status: Schema.Literals(["complete", "blocked"]) }),
+})
+  // It writes only the caller's own goal, so a read-only or plan-mode agent can still report.
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const ThreadToolkit = Toolkit.make(
   ScheduledTaskRunTool,
   ThreadSearchTool,
@@ -265,4 +280,5 @@ export const ThreadToolkit = Toolkit.make(
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,
+  GoalUpdateTool,
 );
