@@ -4004,12 +4004,12 @@ it.effect("T3 Code sends turns toward a goal until the agent reports it met", ()
         const projection = yield* orchestrator.getThreadProjection(threadId);
         const run = projection.runs.find((candidate) => candidate.status === "running")!;
         const turn = projection.providerTurns.find((candidate) => candidate.status === "running")!;
-        const waiting = yield* orchestrator.streamDomainEvents.pipe(
+        const completed = yield* orchestrator.streamDomainEvents.pipe(
           Stream.filter(
             (event) =>
               event.type === "run.updated" &&
               event.payload.id === run.id &&
-              event.payload.status === "waiting",
+              event.payload.status === "completed",
           ),
           Stream.take(1),
           Stream.runDrain,
@@ -4030,7 +4030,7 @@ it.effect("T3 Code sends turns toward a goal until the agent reports it met", ()
           failure: null,
           threadDisposition: "reusable",
         });
-        yield* Fiber.join(waiting);
+        yield* Fiber.join(completed);
         yield* worker.drain();
         return goalLoop.step(threadId, run.id);
       });
