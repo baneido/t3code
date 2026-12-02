@@ -459,12 +459,10 @@ export function SavedBackendListRow({
             environmentId={environmentId}
             serverConfig={environment.serverConfig}
           />
-          {environment.relayManaged ? null : (
-            <MenuItem onClick={() => setRenameOpen(true)}>
-              <PencilIcon />
-              <T>Rename…</T>
-            </MenuItem>
-          )}
+          <MenuItem onClick={() => setRenameOpen(true)}>
+            <PencilIcon />
+            <T>Rename…</T>
+          </MenuItem>
           <MenuItem onClick={() => setRoutesOpen((open) => !open)}>
             <RouteIcon />
             {routesOpen ? gt`Hide routes` : gt`Routes`}
